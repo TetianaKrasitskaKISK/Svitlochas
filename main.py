@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="Світлочас", version="0.4.0", docs_url="/light/docs",
+app = FastAPI(title="Світлочас", version="0.5.0", docs_url="/light/docs",
               openapi_url="/light/openapi.json", redoc_url=None,
               swagger_ui_oauth2_redirect_url=None)
 
@@ -175,3 +175,9 @@ def stats(owner=Depends(authenticate)):
     return {"open":len(rows)-done,"done":done}
 
 app.include_router(api)
+
+from fastapi.responses import FileResponse
+
+@app.get("/light/",include_in_schema=False)
+def website():
+    return FileResponse(Path(__file__).with_name("index.html"))

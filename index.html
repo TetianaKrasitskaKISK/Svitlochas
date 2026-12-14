@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="uk"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Світлочас · Фотопрогулянки</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f6f3ea;color:#182f30;font:16px system-ui}main{margin:auto;max-width:1080px;padding:22px}nav,form,.row,article{display:flex;align-items:center;gap:10px;flex-wrap:wrap}nav{justify-content:space-between;margin-bottom:22px}a{color:inherit}header{position:relative;isolation:isolate;overflow:hidden;padding:clamp(22px,5vw,54px);border-radius:24px;background:linear-gradient(115deg,#123639 30%,#89594e 72%,#f4ad6a);color:white}svg{position:absolute;right:-45px;bottom:-5px;width:55%;z-index:-1}h1{font:normal clamp(40px,7vw,80px) Georgia;margin:8px 0;letter-spacing:-2px}h2{font:normal 29px Georgia;margin:24px 0 12px}input,button,select{border:1px solid #c1ccc4;border-radius:10px;background:white;font:inherit;padding:11px;color:inherit;max-width:100%}input{color:#183233}button{cursor:pointer;background:#184442;color:white;border:0}button:hover{filter:brightness(1.18)}header button,.sun{background:#ffca78;color:#273231}.row{margin:18px 0}#days{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}section,article{background:white;border-radius:15px;padding:14px}section button{width:100%;margin-top:7px}section p{font-size:14px}article{margin:9px 0}article b{flex:1;min-width:150px;overflow-wrap:anywhere}small,footer{opacity:.84}footer{margin:28px 0;font-size:14px}#msg{color:#963719}label{display:grid;gap:5px;font-size:14px}#editor{align-items:end}#editor label:nth-child(3){flex:1;min-width:150px}[hidden]{display:none!important}@media(max-width:640px){svg{opacity:.35;width:90%}main{padding:14px}header input{width:100%}}
+</style>
+<main>
+<nav><strong>◉　СВІТЛОЧАС</strong><a href="docs">API ↗</a></nav>
+<header>
+<svg viewBox="0 0 500 250" aria-hidden="true"><circle cx="300" cy="130" r="82" fill="#ffdb8a"/><path d="M0 250L170 125 250 180 380 95 500 150V250" fill="#87544b"/><path d="M0 250Q150 110 300 193L500 105V250" fill="#395251"/><path d="M0 250Q250 200 500 155V250" fill="#16383c"/></svg>
+<small>ПЛАНУВАЛЬНИК ФОТОПРОГУЛЯНОК</small>
+<h1>Світлочас</h1>
+<form id="login"><input type="password" id="key" placeholder="Ваш API-ключ" required autocomplete="off"><button>Увійти →</button></form>
+<button hidden id="logout">Вийти</button>
+</header>
+<p id="msg" role="status"></p>
+<div hidden id="panel">
+<div class="row"><select id="city" aria-label="Місто"></select><button id="refresh">Оновити прогноз</button><button id="best">Найменший ризик опадів</button></div>
+<p id="hint"></p><div id="days"></div>
+<p><small>Оберіть час на картці. Ранок починається зі сходом сонця, вечір — за 45 хв до заходу. Час київський. Відсоток показує максимальну ймовірність опадів за добу.</small></p>
+<h2 id="title">Нова прогулянка</h2>
+<form id="editor"><label>Дата<input type="date" id="day" required></label><label>Час<input type="time" id="moment" required></label><label>Що фотографуємо?<input id="note" maxlength="160" required placeholder="Трамваї на площі Ринок"></label><button>Зберегти</button><button type="button" id="cancel">Скинути</button></form>
+<h2>Мої прогулянки</h2><p id="stats"></p><div id="list"></div>
+</div>
+<footer>Прогноз і сонячні дані · <a href="https://open-meteo.com/">Open-Meteo</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a> · Вечірній час розраховано сервісом</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id)
+let token='',editing=0,seq=0
+function node(tag,text,action){
+ const n=document.createElement(tag);n.textContent=text
+ if(action)n.onclick=action
+ return n
+}
+async function api(path,method='GET',body){
+ const r=await fetch(path,{method,headers:{'X-API-Key':token,'Content-Type':'application/json'},body:JSON.stringify(body)})
+ const data=await r.json()
+ if(!r.ok)throw Error(typeof data.detail==='string'?data.detail:'Перевірте введені дані')
+ return data
+}
+window.onunhandledrejection=e=>$('msg').textContent=e.reason.message
+function reset(){editing=0;$('editor').reset();$('title').textContent='Нова прогулянка'}
+async function weather(){
+ const id=++seq
+ $('days').replaceChildren();$('hint').textContent='Завантаження…'
+ try{
+ const days=await api('week?city='+encodeURIComponent($('city').value))
+ if(seq!==id)return
+ $('hint').textContent='Прогноз на 7 днів'
+ for(const d of days){
+ const box=node('section',d.day.slice(5).split('-').reverse().join('.'))
+ box.append(node('p','Опади '+d.rain+'%'),node('small','Захід '+d.sunset))
+ for(const [icon,t] of [['☀',d.sunrise],['☾',d.evening]]){
+ const btn=node('button',icon+' '+t,()=>{$('day').value=d.day;$('moment').value=t;$('note').focus()})
+ if(icon==='☀')btn.className='sun'
+ box.append(btn)
+ }
+ $('days').append(box)
+ }
+ }catch(e){if(id===seq)$('hint').textContent=e.message}
+}
+async function load(){
+ const rows=await api('plans'),s=await api('stats')
+ $('stats').textContent='У планах '+s.open+'  ·  Завершено '+s.done
+ $('list').replaceChildren()
+ for(const r of rows){
+ const path='plans/'+r.id,a=node('article','')
+ a.append(node('b',r.city+' · '+r.note),node('span',r.day+' '+r.moment),
+ node('button',r.done?'✓ Повернути':'Завершити',async()=>{await api(path+'/done?done='+!r.done,'PATCH');await load()}),
+ node('button','Змінити',async()=>{const x=await api(path);editing=x.id
+ for(const k of ['city','day','moment','note'])$(k).value=x[k]
+ $('title').textContent='Редагування прогулянки';$('note').focus();weather()}),
+ node('button','Видалити',async()=>{if(confirm('Видалити прогулянку?')){await api(path,'DELETE');if(editing===r.id)reset();await load()}}))
+ $('list').append(a)
+ }
+}
+$('login').onsubmit=async e=>{
+ e.preventDefault();token=$('key').value.trim()
+ const cities=await api('cities')
+ $('city').replaceChildren(...Object.keys(cities).map(c=>node('option',c)))
+ $('key').value='';$('login').hidden=true;$('panel').hidden=$('logout').hidden=false
+ $('msg').textContent='';weather();await load()
+}
+$('logout').onclick=()=>location.reload()
+$('city').onchange=$('refresh').onclick=weather
+$('best').onclick=async()=>{
+ const d=await api('best?city='+encodeURIComponent($('city').value))
+ $('hint').textContent='Найменший ризик опадів · '+d.day+' · '+d.rain+'%'
+}
+$('cancel').onclick=reset
+$('editor').onsubmit=async e=>{
+ e.preventDefault()
+ const data=Object.fromEntries(['city','day','moment','note'].map(k=>[k,$(k).value]))
+ await api(editing?'plans/'+editing:'plans',editing?'PUT':'POST',data)
+ reset();$('msg').textContent='План збережено';await load()
+}
+</script></html>
