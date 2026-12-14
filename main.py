@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="Світлочас", version="0.2.0", docs_url="/light/docs",
+app = FastAPI(title="Світлочас", version="0.3.0", docs_url="/light/docs",
               openapi_url="/light/openapi.json", redoc_url=None,
               swagger_ui_oauth2_redirect_url=None)
 
@@ -75,5 +75,39 @@ cities = {"Львів":(49.84,24.03),"Київ":(50.45,30.52),"Одеса":(46.4
 @api.get("/cities",summary="Міста та координати")
 def locations():
     return cities
+
+import httpx
+from datetime import datetime,timedelta
+
+def forecast(city):
+    if city not in cities:
+        raise HTTPException(404,"Невідоме місто")
+    lat,lon = cities[city]
+    try:
+        r = httpx.get("https://api.open-meteo.com/v1/forecast",timeout=8,params={
+            "latitude":lat,"longitude":lon,"timezone":"Europe/Kyiv","forecast_days":7,
+            "daily":"sunrise,sunset,precipitation_probability_max"})
+        r.raise_for_status()
+        daily = r.json()["daily"]
+        days = []
+        for i in range(7):
+            rise = datetime.fromisoformat(daily["sunrise"][i])
+            setting = datetime.fromisoformat(daily["sunset"][i])
+            rain = int(daily["precipitation_probability_max"][i])
+            days.append(dict(day=rise.date().isoformat(), sunrise=rise.strftime("%H:%M"),
+                sunset=setting.strftime("%H:%M"),rain=rain,
+                morning=(rise+timedelta(minutes=45)).strftime("%H:%M"),
+                evening=(setting-timedelta(minutes=45)).strftime("%H:%M")))
+        return days
+    except (ImportError,httpx.HTTPError,ValueError,KeyError,TypeError,IndexError):
+        raise HTTPException(503,"Прогноз тимчасово недоступний. Збережені плани доступні.")
+
+@api.get("/week",summary="Схід, захід та максимальна добова ймовірність опадів")
+def week(city:str):
+    return forecast(city)
+
+@api.get("/best",summary="День із найменшим ризиком опадів, за рівності перший")
+def best(city:str):
+    return min(forecast(city),key=lambda d:d["rain"])
 
 app.include_router(api)

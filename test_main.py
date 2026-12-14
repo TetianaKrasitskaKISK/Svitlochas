@@ -25,3 +25,14 @@ class Checks(unittest.TestCase):
         self.c.get("cities")
         self.assertEqual(self.c.get("cities").status_code,429)
         self.assertEqual(self.c.get("cities",headers={"X-API-Key":"two"}).status_code,200)
+
+    def test_week(self):
+        from unittest.mock import patch
+        daily={"sunrise":["2026-05-01T06:20"]*7,"sunset":["2026-05-01T20:25"]*7,
+               "precipitation_probability_max":[90,20,50,80,90,70,40]}
+        with patch.object(m.httpx,"get",return_value=m.httpx.Response(200,
+                request=m.httpx.Request("GET","https://example.org"),json={"daily":daily})):
+            self.assertEqual(m.best("Львів")["rain"],20)
+            self.assertEqual(m.week("Львів")[0]["evening"],"19:40")
+        with patch.object(m.httpx,"get",side_effect=m.httpx.ConnectError("offline")):
+            self.assertEqual(self.c.get("week",params={"city":"Львів"}).status_code,503)
