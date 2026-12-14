@@ -49,3 +49,18 @@ class Checks(unittest.TestCase):
         self.assertEqual(c.delete("plans/1").status_code,200)
         self.assertEqual(c.get("plans").json(),[])
         self.assertEqual(c.post("plans",json={}).status_code,422)
+
+    def test_routes(self):
+        c=TestClient(m.app)
+        for path in ("","docs","health","version","openapi.json"):
+            self.assertEqual(c.get("/light/"+path).status_code,200)
+        count=0
+        for path,methods in c.get("/light/openapi.json").json()["paths"].items():
+            if path in ("/light/health","/light/version"):
+                continue
+            for method in methods:
+                count+=1
+                url=path.replace("{id}","1")
+                self.assertEqual(c.request(method,url).status_code,401)
+                self.assertEqual(c.request(method,url,headers={"X-API-Key":"bad"}).status_code,401)
+        self.assertEqual(count,10)
