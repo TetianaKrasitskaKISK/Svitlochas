@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-app = FastAPI(title="Світлочас", version="0.3.0", docs_url="/light/docs",
+app = FastAPI(title="Світлочас", version="0.4.0", docs_url="/light/docs",
               openapi_url="/light/openapi.json", redoc_url=None,
               swagger_ui_oauth2_redirect_url=None)
 
@@ -109,5 +109,69 @@ def week(city:str):
 @api.get("/best",summary="День із найменшим ризиком опадів, за рівності перший")
 def best(city:str):
     return min(forecast(city),key=lambda d:d["rain"])
+
+import sqlite3
+from datetime import date
+from contextlib import closing
+from pydantic import BaseModel,Field,ConfigDict
+
+database = os.getenv("LIGHT_DB","light.db")
+
+def query(sql,*args):
+    with closing(sqlite3.connect(database)) as db, db:
+        db.row_factory = sqlite3.Row
+        db.execute("""CREATE TABLE IF NOT EXISTS plans(
+            id INTEGER PRIMARY KEY, owner TEXT, city TEXT, day TEXT,
+            moment TEXT, note TEXT, done INTEGER DEFAULT 0)""")
+        return [dict(row) for row in db.execute(sql,args)]
+
+class Plan(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True,extra="forbid")
+    city:str
+    day:date
+    moment:str = Field(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")
+    note:str = Field(min_length=1,max_length=160)
+
+def values(data):
+    if data.city not in cities:
+        raise HTTPException(422,"Оберіть місто зі списку")
+    return data.city,data.day.isoformat(),data.moment,data.note
+
+def single(rows):
+    if not rows:
+        raise HTTPException(404,"План не знайдено")
+    return rows[0]
+
+fields="id,city,day,moment,note,done"
+
+@api.get("/plans",summary="Власні плани за датою")
+def plans(owner=Depends(authenticate)):
+    return query(f"SELECT {fields} FROM plans WHERE owner=? ORDER BY day,moment",owner)
+
+@api.post("/plans",status_code=201,summary="Запланувати прогулянку")
+def create(data:Plan,owner=Depends(authenticate)):
+    return single(query(f"INSERT INTO plans(owner,city,day,moment,note) VALUES(?,?,?,?,?) RETURNING {fields}",owner,*values(data)))
+
+@api.get("/plans/{id}",summary="Деталі прогулянки")
+def read(id:int,owner=Depends(authenticate)):
+    return single(query(f"SELECT {fields} FROM plans WHERE owner=? AND id=?",owner,id))
+
+@api.put("/plans/{id}",summary="Змінити план")
+def edit(id:int,data:Plan,owner=Depends(authenticate)):
+    return single(query(f"UPDATE plans SET city=?,day=?,moment=?,note=? WHERE owner=? AND id=? RETURNING {fields}",*values(data),owner,id))
+
+@api.patch("/plans/{id}/done",summary="Відмітити виконання або повернути у плани")
+def complete(id:int,done:bool,owner=Depends(authenticate)):
+    return single(query(f"UPDATE plans SET done=? WHERE owner=? AND id=? RETURNING {fields}",done,owner,id))
+
+@api.delete("/plans/{id}",summary="Видалити прогулянку")
+def remove(id:int,owner=Depends(authenticate)):
+    return single(query("DELETE FROM plans WHERE owner=? AND id=? RETURNING id",owner,id))
+
+@api.get("/stats",summary="Кількість запланованих і завершених прогулянок")
+def stats(owner=Depends(authenticate)):
+    rows=plans(owner)
+    done=sum(r["done"] for r in rows)
+    return {"open":len(rows)-done,"done":done}
 
 app.include_router(api)

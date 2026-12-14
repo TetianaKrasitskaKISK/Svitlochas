@@ -36,3 +36,16 @@ class Checks(unittest.TestCase):
             self.assertEqual(m.week("Львів")[0]["evening"],"19:40")
         with patch.object(m.httpx,"get",side_effect=m.httpx.ConnectError("offline")):
             self.assertEqual(self.c.get("week",params={"city":"Львів"}).status_code,503)
+
+    def test_plans(self):
+        data=dict(city="Львів",day="2026-12-18",moment="09:20",note="Парк")
+        c=self.c
+        self.assertEqual(c.post("plans",json=data).status_code,201)
+        self.assertEqual(c.get("plans/1",headers={"X-API-Key":"two"}).status_code,404)
+        data["note"]="Площа"
+        self.assertEqual(c.put("plans/1",json=data).json()["note"],"Площа")
+        self.assertEqual(c.patch("plans/1/done?done=true").status_code,200)
+        self.assertEqual(c.get("stats").json()["done"],1)
+        self.assertEqual(c.delete("plans/1").status_code,200)
+        self.assertEqual(c.get("plans").json(),[])
+        self.assertEqual(c.post("plans",json={}).status_code,422)
